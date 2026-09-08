@@ -3,12 +3,10 @@ package dev.amaan.anchor.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import dev.amaan.anchor.AnchorApp
 import dev.amaan.anchor.data.AnchorStore
-import dev.amaan.anchor.notify.DrainNotifier
+import dev.amaan.anchor.notify.StatusNotifier
 import dev.amaan.anchor.tick.TickScheduler
-import dev.amaan.anchor.widget.AnchorWidgetProvider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -26,18 +24,18 @@ class ReminderBootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val app = context.applicationContext
 
-        CoroutineScope(Dispatchers.IO).launch {
+        AnchorApp.scope.launch {
             try {
                 val store = AnchorStore(app)
                 if (store.pause.first() != null) {
                     ReminderScheduler.cancel(app)
                     TickScheduler.stop(app)
-                    DrainNotifier.clear(app)
+                    StatusNotifier.clear(app)
                 } else {
-                    ReminderScheduler.schedule(app, store.config.first())
+                    ReminderScheduler.schedule(app, ReminderScheduler.effectiveConfig(store.config.first(), store.recoveryPlan.first()))
                     TickScheduler.start(app)
+                    StatusNotifier.refreshNow(app)
                 }
-                AnchorWidgetProvider.refreshNow(app)
             } finally {
                 pending.finish()
             }

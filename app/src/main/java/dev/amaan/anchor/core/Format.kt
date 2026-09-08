@@ -1,7 +1,5 @@
 package dev.amaan.anchor.core
 
-import java.time.LocalDate
-import java.time.LocalDateTime
 import java.util.Locale
 
 fun formatDuration(minutes: Int): String {
@@ -17,7 +15,3 @@ fun formatClock(minutes: Int): String {
     val m = wrap(minutes)
     return String.format(Locale.UK, "%02d:%02d", m / 60, m % 60)
 }
-
-fun LocalDateTime.minutesSinceMidnight(): Int = hour * 60 + minute
-
-fun LocalDate.key(): String = toString()

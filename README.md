@@ -1,49 +1,34 @@
-# Anchor ⚓⚓⚓⚓
+# Anchor ⚓
 
-![local tests passing](https://img.shields.io/badge/local%20tests-passing-966FD6)
+A one-stop app block and sleep-routine helper for Android. Small, local, and deliberately boring.
 
-Anchor is a small Android app that helps me quantify time.
+## The loop
 
-## The WHY
+1. **Wake.** The Zepp band records it. Anchor reads the end of the night's sleep from Health Connect; nothing to tap.
+2. **Block.** At the wake anchor, or earlier if the band says you are up, today's block starts on its own: the chosen apps share one budget, either so many minutes per hour or so many per day, until the next anchor. Over budget, a stop screen covers the app and sends you home.
+3. **See screen time.** Today's total sits in the persistent notification and on the home screen.
+4. **Recover when you slip.** After three consecutive days of waking an hour or more late, Anchor proposes a plan: a ladder of wake times from where you are back to the anchor. Accept it and the app climbs one step each on-time morning, holds when you are late, and ends after one on-time morning at the anchor itself.
+5. **Pause** for holidays.
 
-I kept losing both time and motivation to an awful sleep schedule and focussing on too many things at once while the day slipped by. Anchor is designed to (somewhat!) remedy that.
+Nothing rings, nothing asks. That is the whole app.
 
+## Details that matter
 
-THIS IS NOT AN ALARM SUBSTITUTE (we have enough of those!). Anchor is supposed to help build routine (read: wishful thinking).
-
-## The HOW 
-
-One wake anchor determines bedtime, wind-down and the usable day. The app shows progress through that day rather than only a clock time. It stays deliberately small, local and low maintenance.
-
-**Fair disclosure: The app has intentionally narrow scope to be sustainable, and a fair few design choices reflect my own personal solutions!**
-
-## Current capabilities
-
-- Day progress in the app, a persistent notification and a home-screen widget
-- Purple ring with purple, white or black widget text
-- One passive wind-down reminder
-- Out-of-bed checks 20, 40 and 60 minutes after the wake anchor
-- Seven-day wake history and a held-day streak
-- Optional gradual movement towards a target anchor
-- One active focus task with elapsed time
-- An option to pause for a set number of days
-
-The default sleep target is eight hours and the default wind-down period is 30 minutes.
-
-## Privacy
-
-Nothing leaves your device, ever! See [PRIVACY.md](PRIVACY.md).
+- **Blocking** uses Android's Accessibility service and is best-effort. You can switch it off in system settings at any time; the home screen says so when you do. System apps and the launcher are never blocked. `end` on the home screen stops today's block; `start` begins it by hand.
+- **Wake times** come only from the band through Health Connect (read-only): the longest sleep session ending that day; naps under three hours are ignored. A day without a session is unknown, counts for nothing, and holds a recovery plan. Reads happen at most every 15 minutes with the app open and every six hours in the background. If the band is flat, that day is simply blank.
+- **Bed time** is the anchor minus the sleep target. Nothing else is configurable.
+- **No advice.** The app shows facts and offers one action at a time.
 
 ## Build
 
-Open the project in Android Studio, or IntelliJ IDEA with the Android plugin and an Android SDK configured.
+Open the project in Android Studio, or IntelliJ IDEA with the Android plugin and an Android SDK configured. Gradle needs a JDK 17: set `org.gradle.java.home` in your user-level `~/.gradle/gradle.properties` if your default Java is older.
 
 ```bash
 ./gradlew test lint assembleDebug assembleRelease
 ./gradlew connectedDebugAndroidTest
 ```
 
-Further implementation details are in [TECHNICAL.md](TECHNICAL.md).
+Implementation notes are in [TECHNICAL.md](TECHNICAL.md), device checks in [TESTING.md](TESTING.md), privacy in [PRIVACY.md](PRIVACY.md).
 
 ## Status
 

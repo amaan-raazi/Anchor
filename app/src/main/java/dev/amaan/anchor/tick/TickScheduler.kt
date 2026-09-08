@@ -6,28 +6,20 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 
+/** A 15-minute inexact repeating alarm for housekeeping while the app is not open. */
 object TickScheduler {
 
-    private const val REQUEST_CODE = 5100
-    const val INTERVAL_MS = 10 * 60 * 1000L
-
     fun start(context: Context) {
-        val am = context.getSystemService(AlarmManager::class.java) ?: return
-        am.setInexactRepeating(
-            AlarmManager.ELAPSED_REALTIME,
-            SystemClock.elapsedRealtime() + INTERVAL_MS,
-            INTERVAL_MS,
-            pendingIntent(context),
-        )
-        TickReceiver.refreshNow(context)
+        val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+        alarm.setInexactRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 15 * 60_000L, 15 * 60_000L, pending(context))
     }
 
     fun stop(context: Context) {
-        context.getSystemService(AlarmManager::class.java)?.cancel(pendingIntent(context))
+        context.getSystemService(AlarmManager::class.java)?.cancel(pending(context))
     }
 
-    private fun pendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
-        context, REQUEST_CODE,
+    private fun pending(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context, 3001,
         Intent(context, TickReceiver::class.java).setAction(TickReceiver.ACTION_TICK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

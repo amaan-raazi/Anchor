@@ -4,28 +4,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import dev.amaan.anchor.core.Phase
 
-val AnchorBg = Color(0xFF0B0A0D)
-val AnchorBgNight = Color(0xFF100A0E)
-val AnchorCard = Color(0xFF151218)
-val AnchorLine = Color(0xFF28212F)
-val AnchorFg = Color(0xFFECEAE7)
-val AnchorDim = Color(0xFF91889D)
-val AnchorDimmer = Color(0xFF4C4454)
+/** Near-black with a violet cast, one purple accent, amber for anything that needs a hand. */
+val AnchorBg = Color(0xFF0D0A14)
+val AnchorCard = Color(0xFF171126)
+val AnchorLine = Color(0xFF2E2347)
+val AnchorFg = Color(0xFFEFEAF7)
+val AnchorDim = Color(0xFF9F92BD)
+val AnchorDimmer = Color(0xFF5E5078)
 
-val AnchorAccent = Color(0xFF966FD6)
+val AnchorAccent = Color(0xFF9B72E0)
+val AnchorAccentSoft = Color(0xFF2C2045)
 val AnchorAmber = Color(0xFFC7A56A)
-val AnchorRed = Color(0xFFC87388)
 val AnchorGreen = Color(0xFF82B39A)
-
-fun Phase.color(): Color = when (this) {
-    Phase.DAY -> AnchorAccent
-    Phase.WIND_DOWN -> AnchorAmber
-    Phase.NIGHT -> AnchorRed
-}
-
-fun Phase.background(): Color = if (this == Phase.NIGHT) AnchorBgNight else AnchorBg
 
 private val scheme = darkColorScheme(
     primary = AnchorAccent,
@@ -34,6 +25,7 @@ private val scheme = darkColorScheme(
     onBackground = AnchorFg,
     surface = AnchorCard,
     onSurface = AnchorFg,
+    outline = AnchorLine,
 )
 
 @Composable

@@ -4,9 +4,10 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import dev.amaan.anchor.core.AnchorConfig
 import dev.amaan.anchor.core.wrap
-import java.time.Instant
+import dev.amaan.anchor.data.RecoveryPlan
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -14,108 +15,76 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.abs
 
+/** One silent alarm at the wake anchor that starts the day's block. Plus the local-date helpers everything shares. */
 object ReminderScheduler {
 
-    const val ACTION_WIND_DOWN = "dev.amaan.anchor.WIND_DOWN"
-    const val ACTION_OUT_20 = "dev.amaan.anchor.OUT_OF_BED_20"
-    const val ACTION_OUT_40 = "dev.amaan.anchor.OUT_OF_BED_40"
-    const val ACTION_OUT_60 = "dev.amaan.anchor.OUT_OF_BED_60"
-    const val EXTRA_ANCHOR_DATE = "anchor_date"
-    const val EXTRA_OFFSET = "offset_minutes"
+    const val ACTION_ANCHOR = "dev.amaan.anchor.ANCHOR"
+    private const val REQUEST_CODE = 1210
 
-    private val checks = listOf(
-        Check(ACTION_OUT_20, 20, 1201),
-        Check(ACTION_OUT_40, 40, 1202),
-        Check(ACTION_OUT_60, 60, 1203),
-    )
+    fun effectiveConfig(config: AnchorConfig, recovery: RecoveryPlan?): AnchorConfig =
+        recovery?.let { config.copy(wakeMinutes = it.temporaryWake) } ?: config
 
     fun schedule(context: Context, config: AnchorConfig) {
-        cancelLegacyAlarm(context)
-        scheduleAt(context, ACTION_WIND_DOWN, 1200, config.windStartMinutes)
-        checks.forEach { check ->
-            val triggerMinutes = wrap(config.wakeMinutes + check.offsetMinutes)
-            val triggerAt = nextOccurrence(triggerMinutes)
-            val triggerDate = Instant.ofEpochMilli(triggerAt).atZone(ZoneId.systemDefault()).toLocalDate()
-            val anchorDate = if (config.wakeMinutes + check.offsetMinutes >= 1440) {
-                triggerDate.minusDays(1)
-            } else {
-                triggerDate
-            }
-            scheduleAt(
-                context = context,
-                action = check.action,
-                requestCode = check.requestCode,
-                minutes = triggerMinutes,
-                triggerAt = triggerAt,
-                anchorDate = anchorDate,
-                offsetMinutes = check.offsetMinutes,
-            )
+        cancelLegacy(context)
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        set(context, manager, pendingIntent(context, ACTION_ANCHOR, REQUEST_CODE), nextOccurrence(config.wakeMinutes))
+    }
+
+    private fun set(context: Context, manager: AlarmManager, pending: PendingIntent, triggerAt: Long) {
+        if (exactAllowed(context)) {
+            runCatching { manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending) }
+                .onFailure { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending) }
+        } else {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
     }
 
     fun cancel(context: Context) {
-        cancelLegacyAlarm(context)
-        val manager = context.getSystemService(AlarmManager::class.java)
-        listOf(ACTION_WIND_DOWN to 1200).plus(checks.map { it.action to it.requestCode })
-            .forEach { (action, requestCode) ->
-                manager.cancel(pendingIntent(context, action, requestCode))
-            }
+        cancelLegacy(context)
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        manager.cancel(pendingIntent(context, ACTION_ANCHOR, REQUEST_CODE))
     }
 
-    private fun cancelLegacyAlarm(context: Context) {
-        val legacy = PendingIntent.getBroadcast(
-            context,
-            1001,
-            Intent()
-                .setClassName(context.packageName, "dev.amaan.anchor.alarm.AlarmReceiver")
-                .setAction("dev.amaan.anchor.WAKE"),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE,
-        ) ?: return
-        context.getSystemService(AlarmManager::class.java).cancel(legacy)
-        legacy.cancel()
-    }
+    fun exactAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
-    private fun scheduleAt(
-        context: Context,
-        action: String,
-        requestCode: Int,
-        minutes: Int,
-        triggerAt: Long = nextOccurrence(minutes),
-        anchorDate: LocalDate? = null,
-        offsetMinutes: Int? = null,
-    ) {
-        val manager = context.getSystemService(AlarmManager::class.java)
-        val pending = pendingIntent(context, action, requestCode, anchorDate, offsetMinutes)
-        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
-    }
-
-    private fun pendingIntent(
-        context: Context,
-        action: String,
-        requestCode: Int,
-        anchorDate: LocalDate? = null,
-        offsetMinutes: Int? = null,
-    ): PendingIntent = PendingIntent.getBroadcast(
+    private fun pendingIntent(context: Context, action: String, requestCode: Int): PendingIntent = PendingIntent.getBroadcast(
         context,
         requestCode,
-        Intent(context, ReminderReceiver::class.java)
-            .setAction(action)
-            .apply {
-                anchorDate?.let { putExtra(EXTRA_ANCHOR_DATE, it.toString()) }
-                offsetMinutes?.let { putExtra(EXTRA_OFFSET, it) }
-            },
+        Intent(context, AnchorReceiver::class.java).setAction(action),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** Alarms from earlier versions, by request code and action, cancelled if they still exist. */
+    private fun cancelLegacy(context: Context) {
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        val legacy = listOf(
+            1001 to ("dev.amaan.anchor.alarm.AlarmReceiver" to "dev.amaan.anchor.WAKE"),
+            1200 to ("dev.amaan.anchor.reminder.ReminderReceiver" to "dev.amaan.anchor.WIND_DOWN"),
+            1201 to ("dev.amaan.anchor.reminder.ReminderReceiver" to "dev.amaan.anchor.OUT_OF_BED_20"),
+            1202 to ("dev.amaan.anchor.reminder.ReminderReceiver" to "dev.amaan.anchor.OUT_OF_BED_40"),
+            1203 to ("dev.amaan.anchor.reminder.ReminderReceiver" to "dev.amaan.anchor.OUT_OF_BED_60"),
+            1210 to ("dev.amaan.anchor.reminder.CheckInReceiver" to "dev.amaan.anchor.CHECK_IN_NUDGE"),
+            1211 to ("dev.amaan.anchor.reminder.CheckInReceiver" to "dev.amaan.anchor.CHECK_IN_NUDGE_REPEAT"),
+        )
+        legacy.forEach { (code, target) ->
+            val (className, action) = target
+            PendingIntent.getBroadcast(
+                context, code,
+                Intent().setClassName(context.packageName, className).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE,
+            )?.let { manager.cancel(it); it.cancel() }
+        }
+    }
+
     fun nextOccurrence(minutes: Int): Long = nextOccurrence(minutes, ZonedDateTime.now())
 
-    fun nextOccurrence(minutes: Int, now: LocalDateTime, zone: ZoneId): Long =
-        nextOccurrence(minutes, now.atZone(zone))
+    fun nextOccurrence(minutes: Int, now: LocalDateTime, zone: ZoneId): Long = nextOccurrence(minutes, now.atZone(zone))
 
     fun nextOccurrence(minutes: Int, now: ZonedDateTime): Long {
         val time = LocalTime.of(wrap(minutes) / 60, wrap(minutes) % 60)
-        val today = candidates(now.toLocalDate(), time, now.zone)
-            .firstOrNull { it.toInstant().isAfter(now.toInstant()) }
+        val today = candidates(now.toLocalDate(), time, now.zone).firstOrNull { it.toInstant().isAfter(now.toInstant()) }
         val next = today ?: candidates(now.toLocalDate().plusDays(1), time, now.zone).first()
         return next.toInstant().toEpochMilli()
     }
@@ -126,6 +95,7 @@ object ReminderScheduler {
         return if (todayAt.isAfter(now)) now.toLocalDate() else now.toLocalDate().plusDays(1)
     }
 
+    /** The anchor date whose wake time is nearest to [now]; just after midnight that is yesterday. */
     fun closestAnchorDate(wakeMinutes: Int, now: ZonedDateTime = ZonedDateTime.now()): LocalDate {
         val time = LocalTime.of(wrap(wakeMinutes) / 60, wrap(wakeMinutes) % 60)
         return (-1L..1L)
@@ -134,6 +104,10 @@ object ReminderScheduler {
             .toLocalDate()
     }
 
+    /** The wall-clock instant of [wakeMinutes] on [date], resolved through daylight-saving gaps. */
+    fun occurrenceOn(date: LocalDate, wakeMinutes: Int, zone: ZoneId): ZonedDateTime =
+        candidates(date, LocalTime.of(wrap(wakeMinutes) / 60, wrap(wakeMinutes) % 60), zone).first()
+
     private fun candidates(date: LocalDate, time: LocalTime, zone: ZoneId): List<ZonedDateTime> {
         val local = LocalDateTime.of(date, time)
         val offsets = zone.rules.getValidOffsets(local)
@@ -141,9 +115,6 @@ object ReminderScheduler {
             val transition = requireNotNull(zone.rules.getTransition(local))
             return listOf(transition.dateTimeAfter.atZone(zone))
         }
-        return offsets.map { offset -> ZonedDateTime.ofLocal(local, zone, offset) }
-            .sortedBy(ZonedDateTime::toInstant)
+        return offsets.map { offset -> ZonedDateTime.ofLocal(local, zone, offset) }.sortedBy(ZonedDateTime::toInstant)
     }
-
-    private data class Check(val action: String, val offsetMinutes: Int, val requestCode: Int)
 }

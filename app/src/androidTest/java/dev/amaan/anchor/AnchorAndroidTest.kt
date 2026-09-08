@@ -9,17 +9,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.amaan.anchor.block.BlockDefaults
+import dev.amaan.anchor.block.BlockStore
+import dev.amaan.anchor.block.BudgetMode
 import dev.amaan.anchor.data.AnchorStore
-import dev.amaan.anchor.data.WidgetColour
-import dev.amaan.anchor.focus.FocusActionReceiver
-import dev.amaan.anchor.reminder.OutOfBedReceiver
+import dev.amaan.anchor.reminder.AnchorReceiver
 import dev.amaan.anchor.reminder.ReminderBootReceiver
-import dev.amaan.anchor.reminder.ReminderReceiver
-import dev.amaan.anchor.widget.WidgetPreferences
+import dev.amaan.anchor.tick.TickReceiver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,16 +39,8 @@ class AnchorAndroidTest {
     fun sensitiveDataAndActionReceiversStayPrivate() {
         val info = context.packageManager.getApplicationInfo(context.packageName, 0)
         assertFalse(info.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0)
-
-        val receivers = listOf(
-            ReminderBootReceiver::class.java,
-            FocusActionReceiver::class.java,
-            ReminderReceiver::class.java,
-            OutOfBedReceiver::class.java,
-        )
-        receivers.forEach { receiver ->
-            val infoForReceiver = context.packageManager.getReceiverInfo(ComponentName(context, receiver), 0)
-            assertFalse(infoForReceiver.exported)
+        listOf(ReminderBootReceiver::class.java, AnchorReceiver::class.java, TickReceiver::class.java).forEach { receiver ->
+            assertFalse(context.packageManager.getReceiverInfo(ComponentName(context, receiver), 0).exported)
         }
     }
 
@@ -64,25 +57,31 @@ class AnchorAndroidTest {
     }
 
     @Test
-    fun nestedAnchorSettingsAreReachable() {
-        composeRule.onNodeWithText("settings").performClick()
-        composeRule.onNodeWithText("edit").performClick()
-        composeRule.onNodeWithText("gradually move my anchor").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("advanced schedule").performScrollTo().assertIsDisplayed()
+    fun blockDefaultsSkipProtectedPackagesAndStartFreezesThem() = runBlocking {
+        val store = BlockStore(context)
+        store.saveDefaults(BlockDefaults(setOf("com.example.social", "com.android.settings", context.packageName), BudgetMode.DAILY, 45))
+        val defaults = store.defaults.first()
+        assertEquals(setOf("com.example.social"), defaults.packages)
+
+        val until = System.currentTimeMillis() + 60_000L
+        assertTrue(store.start(LocalDate.now(), until))
+        val active = store.active.first()!!
+        assertEquals(until, active.untilMillis)
+        assertEquals(BudgetMode.DAILY, active.mode)
+        assertEquals(45, active.minutes)
+
+        store.addUsage(30_000L)
+        assertEquals(30_000L, store.usage.first().dayMillis)
+
+        store.clear()
+        assertNull(store.active.first())
+        store.saveDefaults(BlockDefaults())
     }
 
     @Test
-    fun widgetTextColoursAreStoredPerWidget() {
-        val first = 901
-        val second = 902
-        WidgetPreferences.set(context, first, WidgetColour.WHITE)
-        WidgetPreferences.set(context, second, WidgetColour.BLACK)
-
-        assertEquals(WidgetColour.WHITE, WidgetPreferences.get(context, first))
-        assertEquals(WidgetColour.BLACK, WidgetPreferences.get(context, second))
-
-        WidgetPreferences.remove(context, first)
-        WidgetPreferences.remove(context, second)
+    fun settingsAreReachable() {
+        composeRule.onNodeWithText("settings").performClick()
+        composeRule.onNodeWithText("sleep").performScrollTo().assertIsDisplayed()
     }
 
     private fun dates(from: LocalDate, until: LocalDate): Sequence<LocalDate> =
